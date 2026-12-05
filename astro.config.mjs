@@ -5,6 +5,11 @@ import { loadEnv } from 'vite';
 import tailwind from '@astrojs/tailwind';
 
 import react from '@astrojs/react';
+import keystatic from '@keystatic/astro';
+
+// Keystatic (panel en /keystatic) solo en `astro dev`: guarda en modo local, escribiendo los YAML
+// de src/data/demo-veterinaria/. Así el build de producción sigue 100% estático, sin adapter.
+const isDev = process.argv.includes('dev');
 
 // Solo en `npm run dev`: sirve las funciones de Vercel de /api (hoy, /api/contact) con el mismo código
 // que producción. Las claves salen de .env (ver .env.example); sin ellas responde "no configurado".
@@ -37,5 +42,5 @@ export default defineConfig({
   // Static pages paint without waiting for a chain of small CSS requests.
   build: { inlineStylesheets: 'always' },
   devToolbar: { enabled: false },
-  integrations: [tailwind(), react(), devApi]
+  integrations: [tailwind(), react(), devApi, ...(isDev ? [keystatic()] : [])]
 });
