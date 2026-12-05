@@ -1,0 +1,46 @@
+lista:
+  - nombre: Consulta general
+    nombreCorto: Consulta
+    descripcion: Revisión completa, diagnóstico y plan explicado con calma.
+    precio: 450
+    etiqueta: Más pedido
+    urgente: false
+    icono: consulta
+  - nombre: Vacunas y desparasitación
+    descripcion: Calendario completo y recordatorio por WhatsApp para la siguiente.
+    precio: 350
+    etiqueta: ''
+    urgente: false
+    icono: vacunas
+  - nombre: Urgencias
+    descripcion: Hasta las 22:00. Llámanos antes de venir y te preparamos todo.
+    precio: 650
+    etiqueta: ''
+    urgente: true
+    icono: urgencias
+  - nombre: Esterilización
+    descripcion: Con anestesia inhalada, valoración previa y seguimiento.
+    precio: 1800
+    etiqueta: ''
+    urgente: false
+    icono: cirugia
+  - nombre: Limpieza dental
+    descripcion: Profilaxis completa; te enseñamos el antes y el después.
+    precio: 1500
+    etiqueta: ''
+    urgente: false
+    icono: dental
+  - nombre: Estética
+    descripcion: Baño y corte sin prisas, con revisión de piel y oídos.
+    precio: 300
+    etiqueta: ''
+    urgente: false
+    icono: estetica
+nota: Los precios dependen del tamaño y la edad de tu mascota. Te confirmamos el total antes de empezar.
+cinta:
+  - Perros y gatos
+  - Urgencias hasta las 22:00
+  - Precio antes de empezar
+  - Rayos X y ultrasonido
+  - Estacionamiento a una cuadra
+  - Pago con tarjeta

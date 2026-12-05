@@ -1,0 +1,29 @@
+lunes:
+  abierto: true
+  abre: '9:00'
+  cierra: '20:00'
+martes:
+  abierto: true
+  abre: '9:00'
+  cierra: '20:00'
+miercoles:
+  abierto: true
+  abre: '9:00'
+  cierra: '20:00'
+jueves:
+  abierto: true
+  abre: '9:00'
+  cierra: '20:00'
+viernes:
+  abierto: true
+  abre: '9:00'
+  cierra: '20:00'
+sabado:
+  abierto: true
+  abre: '9:00'
+  cierra: '20:00'
+domingo:
+  abierto: true
+  abre: '10:00'
+  cierra: '14:00'
+urgenciasHasta: '22:00'

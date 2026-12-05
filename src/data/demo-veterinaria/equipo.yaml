@@ -1,0 +1,26 @@
+anios: 12
+mascotas: 3200
+vuelven: 94
+personas:
+  - nombre: Dra. Ana Ruiz
+    nombreCorto: Ana
+    especialidad: Medicina general
+    anios: 12
+    frase: Si entiendes qué tiene tu perro, lo cuidas mejor en casa. Por eso explico todo.
+    foto: /demo-veterinaria-cms/img/ana.webp
+    cara: /demo-veterinaria-cms/img/cara-ana.jpg
+    alt: La Dra. Ana Ruiz durante una consulta
+  - nombre: Dr. Pablo Méndez
+    nombreCorto: Pablo
+    especialidad: Cirugía y urgencias
+    anios: 15
+    frase: En una urgencia lo primero es calmarte a ti. Luego, a tu mascota.
+    foto: /demo-veterinaria-cms/img/pablo.webp
+    cara: /demo-veterinaria-cms/img/cara-pablo.jpg
+    alt: El Dr. Pablo Méndez revisa a un perro
+residente:
+  mostrar: true
+  nombre: Tomate
+  texto: Gato residente y jefe de recepción. Te hace compañía mientras esperas.
+  foto: /demo-veterinaria-cms/img/gato-recorte.webp
+  alt: Tomate, un gato blanco, en brazos
