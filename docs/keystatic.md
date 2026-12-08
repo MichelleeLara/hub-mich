@@ -9,7 +9,7 @@ Prueba de "edítalo tú mismo" para los sitios de clientes. La demo estática or
 2. Panel: **http://127.0.0.1:4321/keystatic** (con `localhost` no abre: Keystatic fuerza `127.0.0.1`).
 3. Página: http://127.0.0.1:4321/demo-veterinaria-cms/
 4. Edita y pulsa **Save**: Keystatic escribe el YAML en `src/data/demo-veterinaria/` y la página
-   lo muestra al recargar.
+   se recarga sola (tip: panel y página lado a lado para verlo en vivo).
 
 ## Qué se puede editar
 
@@ -29,12 +29,25 @@ Los textos de marketing (titulares, pasos de la visita) siguen fijos en
 ## Cómo está montado
 
 - `keystatic.config.ts`: esquema del panel (etiquetas en español, validaciones de hora y teléfono).
-- `astro.config.mjs`: la integración solo se carga con `astro dev`. El build de producción
+- `astro.config.mjs`: la integración solo se carga con `astro dev`, junto con `recargaDatos`, que
+  vigila la carpeta de YAML y recarga el navegador al guardar. El build de producción
   sigue 100% estático, sin adapter y sin la ruta `/keystatic`.
 - La página lee los YAML en el build con el reader de Keystatic (`readOrThrow`): si un archivo
   falta o no cumple el esquema, el build falla en vez de publicar algo roto.
 - Las fotos que se suban desde el panel van a `public/demo-veterinaria-cms/img/`.
 - `@keystatic/astro` está fijo en 5.2.0: la 6.0.0 usa `astro:env` y no arranca con Astro 5.0.2.
+
+## Personalización del panel
+
+Todo con opciones oficiales de Keystatic (sin CSS inyectado, que se rompería al actualizar):
+
+- Logo de la clínica junto al nombre (`ui.brand.mark`) y menú agrupado (`ui.navigation`).
+- Botón **Preview** (menú `···` de cada sección): abre la página en la parte que se edita.
+- Campos en columnas, títulos de lista con datos útiles (nombre · precio · etiqueta) y textos de
+  ayuda con ejemplos.
+
+No se puede cambiar: colores, tipografía ni layout general del panel (sigue el modo claro/oscuro
+del sistema), ni traducir los botones que Keystatic deja en inglés.
 
 ## Límites conocidos
 
