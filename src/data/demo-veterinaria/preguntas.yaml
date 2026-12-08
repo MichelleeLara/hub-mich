@@ -1,0 +1,13 @@
+lista:
+  - pregunta: ¿Necesito cita o puedo llegar sin agendar?
+    respuesta: Te recomendamos escribirnos para apartar tu hora, así no esperas. Si es urgente, ven directo y llámanos en el camino.
+  - pregunta: ¿Cuánto cuesta la consulta?
+    respuesta: La consulta general cuesta desde $450. Si tu mascota necesita estudios o tratamiento, te damos el precio antes de hacer cualquier cosa.
+  - pregunta: ¿Qué llevo en la primera visita?
+    respuesta: Su cartilla de vacunación si la tienes, y una lista de lo que has notado (cuándo empezó, qué come, si toma medicinas).
+  - pregunta: ¿Atienden gatos y otras mascotas?
+    respuesta: Sí, perros y gatos de todas las edades. Para conejos, hurones o aves pregúntanos antes por WhatsApp.
+  - pregunta: ¿Hay estacionamiento?
+    respuesta: Hay un estacionamiento público a una cuadra, sobre la misma calle. Si llegas con una urgencia, puedes detenerte frente a la clínica para bajar a tu mascota.
+  - pregunta: ¿Qué formas de pago aceptan?
+    respuesta: Efectivo, tarjeta de débito y crédito, y transferencia.

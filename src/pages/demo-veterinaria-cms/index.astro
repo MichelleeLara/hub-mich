@@ -1,0 +1,596 @@
+---
+// Clínica Vecina, versión editable con Keystatic.
+// Mismo diseño que la demo estática (public/demo-veterinaria/), pero el contenido sale de los YAML
+// de src/data/demo-veterinaria/, que el dueño edita desde /keystatic (solo en `npm run dev`).
+// Se lee en el build: la página publicada sigue siendo HTML estático.
+import { createReader } from '@keystatic/core/reader';
+import keystaticConfig from '../../../keystatic.config';
+
+const reader = createReader(process.cwd(), keystaticConfig);
+const [aviso, horario, servicios, negocio, equipo, preguntas, resenas] = await Promise.all([
+  reader.singletons.aviso.readOrThrow(),
+  reader.singletons.horario.readOrThrow(),
+  reader.singletons.servicios.readOrThrow(),
+  reader.singletons.negocio.readOrThrow(),
+  reader.singletons.equipo.readOrThrow(),
+  reader.singletons.preguntas.readOrThrow(),
+  reader.singletons.resenas.readOrThrow(),
+]);
+
+const BASE = '/demo-veterinaria-cms';
+const numero = new Intl.NumberFormat('es-MX');
+const pesos = (n: number | null) => `$${numero.format(n ?? 0)}`;
+const lista = new Intl.ListFormat('es', { type: 'conjunction' });
+
+// Contacto
+const waUrl = `https://wa.me/${negocio.whatsapp ? `52${negocio.whatsapp}` : ''}?text=${encodeURIComponent(negocio.mensajeWhatsapp)}`;
+const telUrl = `tel:+52${negocio.telefono}`;
+const telTexto = /^(55|56|33|81)/.test(negocio.telefono)
+  ? negocio.telefono.replace(/^(\d{2})(\d{4})(\d{4})$/, '$1 $2 $3')
+  : negocio.telefono.replace(/^(\d{3})(\d{3})(\d{4})$/, '$1 $2 $3');
+const zona = negocio.colonia.replace(/^Col(onia|\.)\s*/i, '');
+const mapaUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${negocio.calle}, ${negocio.colonia}, ${negocio.alcaldia}`)}`;
+
+// Horario: en minutos para el script del estado "abierto / cerrado", que corre con la hora de CDMX
+const aMin = (h: string) => { const [hh, mm] = h.split(':').map(Number); return hh * 60 + mm; };
+const DIAS = [
+  { clave: 'lunes', nombre: 'Lunes', corto: 'Lun', js: 1 },
+  { clave: 'martes', nombre: 'Martes', corto: 'Mar', js: 2 },
+  { clave: 'miercoles', nombre: 'Miércoles', corto: 'Mié', js: 3 },
+  { clave: 'jueves', nombre: 'Jueves', corto: 'Jue', js: 4 },
+  { clave: 'viernes', nombre: 'Viernes', corto: 'Vie', js: 5 },
+  { clave: 'sabado', nombre: 'Sábado', corto: 'Sáb', js: 6 },
+  { clave: 'domingo', nombre: 'Domingo', corto: 'Dom', js: 0 },
+] as const;
+// Un día con cierre igual o antes de la apertura se toma como cerrado (el panel no puede validar
+// entre dos campos); así nunca sale "abierto" con datos imposibles.
+const semana = DIAS.map((d) => {
+  const h = horario[d.clave];
+  const valido = h.abierto && aMin(h.cierra) > aMin(h.abre);
+  if (h.abierto && !valido) console.warn(`[demo-veterinaria-cms] ${d.nombre}: la hora de cierre (${h.cierra}) no es después de la apertura (${h.abre}); se muestra como cerrado.`);
+  return { ...d, ...h, abierto: valido };
+});
+// Desde qué hora hay urgencias en un día sin consulta: la primera apertura de la semana
+const primeraApertura = Math.min(...semana.filter((d) => d.abierto).map((d) => aMin(d.abre)), aMin(horario.urgenciasHasta));
+const rango = (d: (typeof semana)[number]) => (d.abierto ? `${d.abre} – ${d.cierra}` : 'Cerrado');
+// Resumen para el pie: agrupa días seguidos con el mismo horario ("Lun–Sáb 9:00–20:00")
+const resumen: string[] = [];
+for (let i = 0; i < semana.length; ) {
+  let j = i;
+  while (j + 1 < semana.length && rango(semana[j + 1]) === rango(semana[i])) j++;
+  const dias = i === j ? semana[i].corto : `${semana[i].corto}–${semana[j].corto}`;
+  resumen.push(`${dias} ${rango(semana[i]).replace(' – ', '–')}`);
+  i = j + 1;
+}
+const urgencias = horario.urgenciasHasta;
+
+const ICONOS: Record<string, string> = {
+  consulta: '<path d="M6 3v5a4 4 0 0 0 8 0V3M10 12v3a5 5 0 0 0 10 0v-2"/><circle cx="20" cy="11" r="2"/>',
+  vacunas: '<path d="m18 2 4 4M17 7l3-3M19 9 9 19l-4 1 1-4L16 6zM14 8l2 2M11 11l2 2"/>',
+  urgencias: '<path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/>',
+  cirugia: '<path d="M12 22c4-3 7-6 7-11a7 7 0 0 0-14 0c0 5 3 8 7 11Z"/><path d="M9 11h6M12 8v6"/>',
+  dental: '<path d="M7 3c-2 0-4 2-4 5 0 4 2 6 2 9 0 2 1 4 2.5 4S9 19 10 16c.5-1.5 1.2-2 2-2s1.5.5 2 2c1 3 1.5 5 2.5 5S19 19 19 17c0-3 2-5 2-9 0-3-2-5-4-5-2.5 0-3 1.5-5 1.5S9.5 3 7 3Z"/>',
+  estetica: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"/>',
+  huella: '<ellipse cx="12" cy="16" rx="4.5" ry="3.8"/><circle cx="6" cy="10" r="1.8"/><circle cx="9.5" cy="6.5" r="1.8"/><circle cx="14.5" cy="6.5" r="1.8"/><circle cx="18" cy="10" r="1.8"/>',
+};
+
+const destacado = servicios.lista[0];
+const caras = equipo.personas.filter((p) => p.cara);
+const nombresCortos = equipo.personas.map((p) => p.nombreCorto || p.nombre).filter(Boolean);
+const iniciales = (nombre: string) => nombre.split(/\s+/).map((w) => w[0]).join('').replace(/[^\p{L}]/gu, '').slice(0, 2).toUpperCase();
+const descripcion = `Consulta, vacunas y urgencias en ${zona}. Siempre te atiende el mismo médico y te decimos el precio antes de empezar.`;
+---
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{negocio.nombre} · Veterinaria en {zona}</title>
+<meta name="description" content={descripcion}>
+<meta name="theme-color" content="#f5f1ea">
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect width='28' height='28' rx='9' fill='%233f4fe0'/%3E%3Cpath d='M7 22V15a7 7 0 0 1 14 0v7z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://api.fontshare.com" crossorigin>
+<link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=general-sans@400,500,600&display=swap">
+<link rel="preload" as="image" href={`${BASE}/img/equipo-recorte.webp`}>
+<link rel="stylesheet" href={`${BASE}/styles.css?v=1`}>
+<script is:inline>document.documentElement.classList.add('js')</script>
+</head>
+<body data-urgencias={aMin(urgencias)} data-urgencias-texto={urgencias} data-urgencias-desde={primeraApertura}>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-wa" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.7 15l-1.3 5 5.2-1.3A10 10 0 1 0 12 2Zm5.2 14.1c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .3-3.4-.7a11.5 11.5 0 0 1-4.5-4c-.3-.5-1.1-1.5-1.1-2.9s.7-2 1-2.3c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.9 2.1c.1.2.1.4 0 .5l-.3.5-.4.5c-.1.1-.3.3-.1.6.2.3.7 1.2 1.6 2a7.4 7.4 0 0 0 2.3 1.4c.3.1.5.1.6-.1l.9-1c.2-.3.4-.2.6-.1l2 .9c.3.1.5.2.5.3.1.2.1.7-.1 1.3Z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-tel" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2Z"/></symbol>
+  <symbol id="i-flecha" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M13 6l6 6-6 6"/></symbol>
+</svg>
+
+<a class="saltar" href="#contenido">Saltar al contenido</a>
+
+{aviso.mostrar && aviso.texto && (
+  <div class="aviso" role="note"><div class="contenedor">{aviso.texto}</div></div>
+)}
+
+<header class="header" id="header">
+  <div class="contenedor">
+    <a class="logo" href="#contenido"><span class="logo-marca" aria-hidden="true"></span>{negocio.nombre}</a>
+    <nav class="nav" aria-label="Secciones">
+      <a href="#servicios">Servicios</a>
+      <a href="#equipo">Equipo</a>
+      <a href="#visita">Tu visita</a>
+      <a href="#horarios">Horarios</a>
+      <a href="#preguntas">Preguntas</a>
+    </nav>
+    <a class="wa-mini" href={waUrl} target="_blank" rel="noopener" aria-label="Escríbenos por WhatsApp"><svg class="icono"><use href="#i-wa"/></svg></a>
+  </div>
+</header>
+
+<main id="contenido">
+  <!-- Hero -->
+  <section class="contenedor hero">
+    <div class="hero-texto">
+      <div class="linea-sup">
+        <span class="estado" data-estado>Abierto · urgencias hasta {urgencias}</span>
+        {resenas.calificacion && <span class="rating"><b>★ {resenas.calificacion.toFixed(1)}</b> ({numero.format(resenas.total ?? 0)} reseñas)</span>}
+      </div>
+      <h1 class="titular">Una cara conocida que te explica todo.</h1>
+      <p class="bajada">{descripcion}</p>
+      <div class="acciones">
+        <a class="btn" href={waUrl} target="_blank" rel="noopener"><svg class="icono"><use href="#i-wa"/></svg>Escríbenos por WhatsApp</a>
+        <a class="btn btn-contorno" href="#horarios">Ver horarios</a>
+      </div>
+      {destacado && <p class="precio"><svg class="icono"><use href="#i-check"/></svg><span>{destacado.nombreCorto || destacado.nombre} <b>desde {pesos(destacado.precio)}</b> · sin sorpresas al pagar</span></p>}
+    </div>
+    <div class="escena">
+      <div class="marco"></div>
+      <div class="recorte"><img src={`${BASE}/img/equipo-recorte.webp`} width="838" height="664" fetchpriority="high" alt="El equipo de la clínica revisa a un perro"></div>
+      {nombresCortos.length > 0 && (
+        <div class="equipo-flota">
+          {caras.length > 0 && <div class="caras">{caras.map((p) => <img src={p.cara} width="40" height="40" alt="">)}</div>}
+          <p><b>Te atienden {lista.format(nombresCortos)}</b>{equipo.anios} años en la colonia</p>
+        </div>
+      )}
+    </div>
+  </section>
+
+  <!-- Cinta -->
+  {servicios.cinta.length > 0 && (
+    <div class="cinta" aria-label="Lo que ofrecemos">
+      <button class="cinta-pausa" type="button" aria-pressed="false" aria-label="Pausar la cinta en movimiento"></button>
+      <div class="cinta-pista">
+        <ul>{servicios.cinta.map((f) => <li>{f}</li>)}</ul>
+        <ul aria-hidden="true">{servicios.cinta.map((f) => <li>{f}</li>)}</ul>
+      </div>
+    </div>
+  )}
+
+  <!-- Servicios -->
+  <section class="seccion" id="servicios">
+    <div class="rastro rastro-s" data-rastro="s" aria-hidden="true"></div>
+    <div class="contenedor">
+      <div class="seccion-cabeza">
+        <div>
+          <p class="kicker" data-revelar>Servicios</p>
+          <h2 class="h2" data-revelar style="--i:1">Lo que hacemos, <span class="tono">con precio claro.</span></h2>
+        </div>
+        <p class="lead" data-revelar style="--i:2">Antes de cualquier procedimiento te explicamos qué incluye y cuánto cuesta. Si algo cambia, te preguntamos primero.</p>
+      </div>
+      <div class="servicios-grid">
+        {servicios.lista.map((s, i) => (
+          <article class:list={['servicio', { urgente: s.urgente }]} data-revelar style={`--i:${i % 3}`}>
+            <span class="servicio-icono" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" set:html={ICONOS[s.icono] ?? ICONOS.huella} /></span>
+            <h3>{s.nombre}</h3>
+            {s.descripcion && <p>{s.descripcion}</p>}
+            <p class="desde">desde <b>{pesos(s.precio)}</b></p>
+            {s.etiqueta && <span class="tag">{s.etiqueta}</span>}
+          </article>
+        ))}
+      </div>
+      {servicios.nota && <p class="nota-precios" data-revelar>{servicios.nota}</p>}
+    </div>
+  </section>
+
+  <!-- Equipo -->
+  <section class="seccion" id="equipo">
+    <div class="rastro rastro-lazo rastro-izq" data-rastro="lazo" aria-hidden="true"></div>
+    <div class="contenedor">
+      <div class="seccion-cabeza">
+        <div>
+          <p class="kicker" data-revelar>Equipo</p>
+          <h2 class="h2" data-revelar style="--i:1">Siempre te atiende <span class="tono">el mismo médico.</span></h2>
+        </div>
+        <p class="lead" data-revelar style="--i:2">Conocemos la historia de tu mascota porque somos los mismos desde la primera consulta. Nada de empezar de cero cada vez.</p>
+      </div>
+      <dl class="cifras" data-revelar>
+        <div><dt>Años en la colonia</dt><dd data-contar={equipo.anios ?? 0}>{equipo.anios}</dd></div>
+        <div><dt>Mascotas atendidas</dt><dd data-contar={equipo.mascotas ?? 0} data-sufijo="+">{numero.format(equipo.mascotas ?? 0)}+</dd></div>
+        <div><dt>Vuelven con nosotros</dt><dd data-contar={equipo.vuelven ?? 0} data-sufijo="%">{equipo.vuelven}%</dd></div>
+      </dl>
+      <div class="equipo-grid">
+        {equipo.personas.map((p, i) => (
+          <article class="persona" data-revelar style={`--i:${i % 3}`}>
+            {p.foto && <div class="persona-foto"><img src={p.foto} width="320" height="427" loading="lazy" alt={p.alt}></div>}
+            <div class="persona-texto">
+              <span class="persona-meta">{[p.especialidad, p.anios ? `${p.anios} años` : ''].filter(Boolean).join(' · ')}</span>
+              <h3>{p.nombre}</h3>
+              {p.frase && <blockquote>“{p.frase}”</blockquote>}
+            </div>
+          </article>
+        ))}
+        {equipo.residente.mostrar && equipo.residente.nombre && (
+          <article class="residente" data-revelar style={`--i:${equipo.personas.length % 3}`}>
+            {equipo.residente.foto && <img src={equipo.residente.foto} width="700" height="437" loading="lazy" alt={equipo.residente.alt}>}
+            <h3>{equipo.residente.nombre}</h3>
+            {equipo.residente.texto && <p>{equipo.residente.texto}</p>}
+          </article>
+        )}
+      </div>
+    </div>
+  </section>
+
+  <!-- Primera visita -->
+  <section class="seccion visita" id="visita">
+    <div class="contenedor visita-layout">
+      <div class="seccion-cabeza">
+        <p class="kicker" data-revelar>Tu primera visita</p>
+        <h2 class="h2" data-revelar style="--i:1">De tu mensaje a un plan claro, <span class="tono">en cuatro pasos.</span></h2>
+        <p class="lead" data-revelar style="--i:2">Sin filas ni formularios eternos. Te decimos qué esperar desde antes de llegar.</p>
+      </div>
+      <div class="pasos-marco">
+      <span class="pasos-progreso" aria-hidden="true"></span>
+      <ol class="pasos" data-pasos>
+        <li class="paso" data-paso>
+          <span class="paso-num">1</span>
+          <div><h3>Nos escribes</h3><p>Cuéntanos qué le pasa a tu mascota. Te respondemos en menos de una hora en horario de atención.</p><span class="tag">WhatsApp</span></div>
+        </li>
+        <li class="paso" data-paso>
+          <span class="paso-num">2</span>
+          <div><h3>Llegas a tu hora</h3><p>Trae su cartilla de vacunación si la tienes.{equipo.residente.mostrar && equipo.residente.nombre ? ` ${equipo.residente.nombre} te recibe en la entrada.` : ''}</p><span class="tag">Sin esperas largas</span></div>
+        </li>
+        <li class="paso" data-paso>
+          <span class="paso-num">3</span>
+          <div><h3>Consulta con calma</h3><p>30 minutos para revisar, explicarte el diagnóstico y darte el precio antes de cualquier tratamiento.</p><span class="tag">30 minutos</span></div>
+        </li>
+        <li class="paso" data-paso>
+          <span class="paso-num">4</span>
+          <div><h3>Te damos seguimiento</h3><p>A los tres días te escribimos para saber cómo sigue. Si algo no va bien, lo vemos.</p><span class="tag">Por WhatsApp</span></div>
+        </li>
+      </ol>
+      </div>
+    </div>
+  </section>
+
+  <!-- Horarios y ubicación -->
+  <section class="seccion" id="horarios">
+    <div class="rastro rastro-arco" data-rastro="arco" aria-hidden="true"></div>
+    <div class="contenedor">
+      <div class="seccion-cabeza">
+        <div>
+          <p class="kicker" data-revelar>Horarios y ubicación</p>
+          <h2 class="h2" data-revelar style="--i:1">A la vuelta <span class="tono">de tu casa.</span></h2>
+        </div>
+        {negocio.comoLlegar && <p class="lead" data-revelar style="--i:2">{negocio.comoLlegar}</p>}
+      </div>
+      <div class="horarios-grid">
+        <div class="tarjeta" data-revelar style="--i:0">
+          <h3>Horario</h3>
+          <span class="estado" data-estado>Abierto ahora</span>
+          <ul class="horario" data-horario>
+            {semana.map((d) => (
+              <li data-dia={d.js} data-abre={d.abierto ? aMin(d.abre) : ''} data-cierra={d.abierto ? aMin(d.cierra) : ''} data-abre-texto={d.abre}>
+                <span>{d.nombre}</span><span>{rango(d)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div class="tarjeta urgencias" data-revelar style="--i:1">
+          <h3>¿Es urgente?</h3>
+          <p>Atendemos urgencias todos los días hasta las {urgencias}. Llámanos antes de venir y te preparamos todo.</p>
+          <a class="btn btn-claro" href={telUrl}><svg class="icono"><use href="#i-tel"/></svg>Llamar ahora</a>
+        </div>
+        <div class="tarjeta mapa" data-revelar style="--i:2">
+          <svg viewBox="0 0 400 260" role="img" aria-label="Mapa ilustrado: la clínica está en la esquina, frente al parque">
+            <rect width="400" height="260" fill="#ebe5da"/>
+            <g fill="#f5f1ea">
+              <rect x="10" y="10" width="110" height="70" rx="8"/><rect x="140" y="10" width="120" height="70" rx="8"/><rect x="280" y="10" width="110" height="70" rx="8"/>
+              <rect x="10" y="100" width="110" height="60" rx="8"/><rect x="280" y="100" width="110" height="60" rx="8"/>
+              <rect x="10" y="180" width="110" height="70" rx="8"/><rect x="140" y="180" width="120" height="70" rx="8"/><rect x="280" y="180" width="110" height="70" rx="8"/>
+            </g>
+            <rect x="140" y="100" width="120" height="60" rx="10" fill="#cfe3c6"/>
+            <circle cx="170" cy="125" r="9" fill="#b7d3a9"/><circle cx="225" cy="138" r="11" fill="#b7d3a9"/><circle cx="198" cy="118" r="6" fill="#b7d3a9"/>
+            <text x="200" y="152" text-anchor="middle" font-size="10" fill="#455e3b" font-family="system-ui">Parque</text>
+            <g class="pin" data-revelar>
+              <path d="M290 92c0-12 9-20 20-20s20 8 20 20c0 15-20 30-20 30s-20-15-20-30Z" fill="#3f4fe0"/>
+              <circle cx="310" cy="92" r="7" fill="#fff"/>
+            </g>
+            <text x="310" y="140" text-anchor="middle" font-size="11" font-weight="600" fill="#1b2140" font-family="system-ui">{negocio.nombre}</text>
+          </svg>
+          <div class="mapa-texto">
+            <p><b>{negocio.calle}, {negocio.colonia}</b><br>{negocio.alcaldia}</p>
+            <a class="btn btn-contorno" href={mapaUrl} target="_blank" rel="noopener">Cómo llegar<svg class="icono"><use href="#i-flecha"/></svg></a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Reseñas -->
+  {resenas.lista.length > 0 && (
+    <section class="seccion" id="resenas">
+      <div class="rastro rastro-lazo" data-rastro="lazo" aria-hidden="true"></div>
+      <div class="contenedor">
+        <div class="resenas-cabeza">
+          <div>
+            <p class="kicker" data-revelar>Reseñas</p>
+            <h2 class="h2" data-revelar style="--i:1">Lo que dicen <span class="tono">los vecinos.</span></h2>
+          </div>
+          {resenas.calificacion && (
+            <div class="calificacion" data-revelar style="--i:2">
+              <strong data-contar={resenas.calificacion.toFixed(1)}>{resenas.calificacion.toFixed(1)}</strong>
+              <div><span class="estrellas" aria-hidden="true">★★★★★</span><p>{numero.format(resenas.total ?? 0)} reseñas en Google</p></div>
+            </div>
+          )}
+        </div>
+        <div class="resenas">
+          {resenas.lista.map((r, i) => (
+            <figure class="resena" data-revelar style={`--i:${i % 3}`}>
+              <blockquote>“{r.texto}”</blockquote>
+              <footer><span class="avatar" aria-hidden="true">{iniciales(r.nombre)}</span><span><b>{r.nombre}</b>{r.mascota}</span></footer>
+            </figure>
+          ))}
+        </div>
+      </div>
+    </section>
+  )}
+
+  <!-- Preguntas -->
+  <section class="seccion" id="preguntas">
+    <div class="contenedor faq-layout">
+      <div class="seccion-cabeza">
+        <p class="kicker" data-revelar>Preguntas frecuentes</p>
+        <h2 class="h2" data-revelar style="--i:1">Lo que nos preguntan <span class="tono">antes de venir.</span></h2>
+        <p class="lead" data-revelar style="--i:2">¿No está tu duda? Escríbenos y te contestamos en menos de una hora.</p>
+      </div>
+      <div class="faq">
+        {preguntas.lista.map((q, i) => (
+          <details data-revelar style={`--i:${i}`}><summary>{q.pregunta}</summary><div class="respuesta">{q.respuesta}</div></details>
+        ))}
+      </div>
+    </div>
+  </section>
+
+  <!-- Cierre -->
+  <section class="cierre" id="contacto">
+    <div class="contenedor">
+      <div class="cierre-escena">
+      <div class="rastro rastro-final" data-rastro="final" aria-hidden="true"></div>
+      <img class="perro" src={`${BASE}/img/perro-asoma.webp`} width="326" height="420" loading="lazy" alt="Un chihuahua asomándose" data-revelar>
+      <div class="cierre-panel" data-revelar="escala">
+        <ul class="cierre-datos">
+          <li><svg class="icono"><use href="#i-check"/></svg>Te respondemos en menos de una hora</li>
+          <li><svg class="icono"><use href="#i-check"/></svg>Urgencias todos los días hasta las {urgencias}</li>
+          <li><svg class="icono"><use href="#i-check"/></svg>El precio, antes de empezar</li>
+        </ul>
+        <h2>¿Algo no anda bien con tu peludito?</h2>
+        <p>Escríbenos y te decimos si conviene venir hoy, cuánto costaría y a qué hora te podemos recibir.</p>
+        <div class="acciones">
+          <a class="btn" href={waUrl} target="_blank" rel="noopener"><svg class="icono"><use href="#i-wa"/></svg>Escríbenos por WhatsApp</a>
+          <a class="btn btn-contorno" href={telUrl}><svg class="icono"><use href="#i-tel"/></svg>{telTexto}</a>
+        </div>
+      </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="pie">
+  <div class="contenedor">
+    <div class="pie-grid">
+      <div>
+        <a class="logo" href="#contenido"><span class="logo-marca" aria-hidden="true"></span>{negocio.nombre}</a>
+        <p style="margin-top:10px;max-width:32ch">Veterinaria de barrio en {zona}. Una cara conocida que te explica todo.</p>
+      </div>
+      <div><h4>Visítanos</h4><p>{negocio.calle}<br>{negocio.colonia}</p></div>
+      <div><h4>Horario</h4><p>{resumen.map((r) => <>{r}<br></>)}Urgencias hasta {urgencias}</p></div>
+      <div><h4>Contacto</h4><p><a href={waUrl} target="_blank" rel="noopener">WhatsApp</a><br><a href={telUrl}>{telTexto}</a></p></div>
+    </div>
+    <p class="demo-nota">Sitio de demostración. El negocio, las personas, los precios y las reseñas son ficticios. Fotos: Unsplash.</p>
+  </div>
+</footer>
+
+<a class="fab" href={waUrl} target="_blank" rel="noopener" aria-label="Escríbenos por WhatsApp" data-fab><svg class="icono"><use href="#i-wa"/></svg>WhatsApp</a>
+
+<script>
+  // Mismas interacciones que public/demo-veterinaria/main.js; lo único que cambia es el horario,
+  // que ahora se lee de los data-* que genera la página con lo que el dueño capturó en Keystatic.
+  const quieto = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // Revelar al entrar en pantalla
+  const revelar = new IntersectionObserver((entradas) => {
+    for (const e of entradas) {
+      if (e.isIntersecting) {
+        e.target.classList.add('visto');
+        revelar.unobserve(e.target);
+      }
+    }
+  }, { rootMargin: '0px 0px -8% 0px', threshold: 0.12 });
+  document.querySelectorAll('[data-revelar]').forEach((el) => revelar.observe(el));
+
+  // Header compacto al hacer scroll + botón flotante de WhatsApp
+  const header = document.getElementById('header')!;
+  const fab = document.querySelector('[data-fab]')!;
+  const hero = document.querySelector('.hero')!;
+  const cierre = document.getElementById('contacto')!;
+  let heroVisible = true;
+  let cierreVisible = false;
+  const actualizarFab = () => fab.classList.toggle('visible', !heroVisible && !cierreVisible);
+  new IntersectionObserver(([e]) => { heroVisible = e.isIntersecting; actualizarFab(); }, { threshold: 0.15 }).observe(hero);
+  new IntersectionObserver(([e]) => { cierreVisible = e.isIntersecting; actualizarFab(); }, { threshold: 0.2 }).observe(cierre);
+  const alScroll = () => header.classList.toggle('compacto', scrollY > 12);
+  addEventListener('scroll', alScroll, { passive: true });
+  alScroll();
+
+  // Sección activa en la navegación
+  const enlaces = [...document.querySelectorAll<HTMLAnchorElement>('.nav a')];
+  const secciones = enlaces.map((a) => document.querySelector(a.getAttribute('href')!));
+  const navObs = new IntersectionObserver((entradas) => {
+    for (const e of entradas) {
+      if (!e.isIntersecting) continue;
+      enlaces.forEach((a) => {
+        const activo = a.getAttribute('href') === `#${e.target.id}`;
+        a.classList.toggle('activo', activo);
+        if (activo) a.setAttribute('aria-current', 'location'); else a.removeAttribute('aria-current');
+      });
+    }
+  }, { rootMargin: '-45% 0px -50% 0px' });
+  secciones.forEach((s) => s && navObs.observe(s));
+
+  // Pasos de la primera visita: la línea avanza con el scroll
+  const listaPasos = document.querySelector<HTMLElement>('[data-pasos]')!;
+  const pasos = [...document.querySelectorAll<HTMLElement>('[data-paso]')];
+  let pendiente = false;
+  const avanzar = () => {
+    pendiente = false;
+    const r = listaPasos.getBoundingClientRect();
+    const linea = innerHeight * 0.6;
+    const avance = Math.min(1, Math.max(0, (linea - r.top) / r.height));
+    listaPasos.parentElement!.style.setProperty('--avance', avance.toFixed(3));
+    pasos.forEach((p) => p.classList.toggle('hecho', p.getBoundingClientRect().top + 24 < linea));
+  };
+  addEventListener('scroll', () => { if (!pendiente) { pendiente = true; requestAnimationFrame(avanzar); } }, { passive: true });
+  avanzar();
+
+  // Horario en vivo (hora de la Ciudad de México), se actualiza cada minuto
+  const partesCDMX = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Mexico_City', weekday: 'short', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' });
+  const DIAS: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+  const NOMBRES = ['el domingo', 'el lunes', 'el martes', 'el miércoles', 'el jueves', 'el viernes', 'el sábado'];
+  const horario = new Map<number, { abre: number; cierra: number; texto: string } | null>();
+  document.querySelectorAll<HTMLElement>('[data-horario] [data-dia]').forEach((li) => {
+    const { dia, abre, cierra, abreTexto } = li.dataset;
+    horario.set(Number(dia), abre && cierra ? { abre: Number(abre), cierra: Number(cierra), texto: abreTexto! } : null);
+  });
+  const urgencias = Number(document.body.dataset.urgencias);
+  const urgenciasTexto = document.body.dataset.urgenciasTexto;
+  const urgenciasDesde = Number(document.body.dataset.urgenciasDesde);
+  const actualizarHorario = () => {
+    const p = Object.fromEntries(partesCDMX.formatToParts(new Date()).map((x) => [x.type, x.value]));
+    const dia = DIAS[p.weekday];
+    const minutos = Number(p.hour) * 60 + Number(p.minute);
+    const hoy = horario.get(dia);
+    const abierto = !!hoy && minutos >= hoy.abre && minutos < hoy.cierra;
+    // Urgencias "todos los días": después del horario normal y, en días sin consulta, desde la
+    // primera apertura de la semana. Antes de abrir un día normal se muestra la próxima apertura.
+    const soloUrgencias = !abierto && minutos < urgencias && (hoy ? minutos >= hoy.abre : minutos >= urgenciasDesde);
+    // Próxima apertura: hoy si aún no abrimos; si no, el siguiente día con horario
+    let proxima = '';
+    if (hoy && minutos < hoy.abre) proxima = `abrimos a las ${hoy.texto}`;
+    else for (let k = 1; k <= 7; k++) {
+      const d = horario.get((dia + k) % 7);
+      if (d) { proxima = k === 1 ? `abrimos a las ${d.texto}` : `abrimos ${NOMBRES[(dia + k) % 7]} a las ${d.texto}`; break; }
+    }
+    document.querySelectorAll('[data-horario] .hoy').forEach((li) => li.classList.remove('hoy'));
+    document.querySelector(`[data-horario] [data-dia="${dia}"]`)?.classList.add('hoy');
+    document.querySelectorAll<HTMLElement>('[data-estado]').forEach((el) => {
+      el.classList.toggle('cerrado', !abierto && !soloUrgencias);
+      if (abierto) el.textContent = el.closest('.hero') ? `Abierto · urgencias hasta ${urgenciasTexto}` : 'Abierto ahora';
+      else if (soloUrgencias) el.textContent = `Solo urgencias hasta las ${urgenciasTexto}`;
+      else el.textContent = proxima ? `Cerrado · ${proxima}` : 'Cerrado';
+    });
+  };
+  actualizarHorario();
+  setInterval(actualizarHorario, 60000);
+
+  // Pausar la cinta en movimiento
+  const cinta = document.querySelector('.cinta');
+  cinta?.querySelector('.cinta-pausa')?.addEventListener('click', (e) => {
+    const boton = e.currentTarget as HTMLElement;
+    const pausada = cinta.classList.toggle('pausada');
+    boton.setAttribute('aria-pressed', String(pausada));
+    boton.setAttribute('aria-label', pausada ? 'Reanudar la cinta' : 'Pausar la cinta en movimiento');
+  });
+
+  // Contadores: calificación y cifras del equipo
+  const formato = new Intl.NumberFormat('es-MX');
+  const contar = (el: HTMLElement) => {
+    const meta = parseFloat(el.dataset.contar!);
+    const decimales = el.dataset.contar!.includes('.') ? 1 : 0;
+    const sufijo = el.dataset.sufijo || '';
+    const pinta = (v: number) => { el.textContent = (decimales ? v.toFixed(1) : formato.format(Math.round(v))) + sufijo; };
+    if (quieto) return pinta(meta);
+    pinta(0);
+    const inicio = performance.now();
+    const paso = (t: number) => {
+      const k = Math.min(1, (t - inicio) / 1400);
+      pinta(meta * (1 - Math.pow(1 - k, 3)));
+      if (k < 1) requestAnimationFrame(paso);
+    };
+    requestAnimationFrame(paso);
+  };
+  const obsContar = new IntersectionObserver((entradas) => {
+    for (const e of entradas) if (e.isIntersecting) { obsContar.unobserve(e.target); contar(e.target as HTMLElement); }
+  }, { threshold: 0.6 });
+  document.querySelectorAll('[data-contar]').forEach((el) => obsContar.observe(el));
+
+  // Titular del hero palabra por palabra (solo el efecto visual; el texto se lee igual)
+  if (!quieto) {
+    const h1 = document.querySelector('.hero .titular')!;
+    h1.setAttribute('aria-label', h1.textContent!);
+    h1.innerHTML = h1.textContent!.split(' ').map((w, i) => `<span class="palabra" aria-hidden="true" style="--i:${i}">${w}</span>`).join(' ');
+  }
+
+  // Destello que sigue al cursor en las tarjetas de servicio (solo mouse, un cálculo por cuadro)
+  document.querySelectorAll<HTMLElement>('.servicio').forEach((card) => {
+    let rect: DOMRect | null = null;
+    let cuadro = 0;
+    card.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') rect = card.getBoundingClientRect(); });
+    card.addEventListener('pointerleave', () => { rect = null; });
+    card.addEventListener('pointermove', (e) => {
+      if (!rect || cuadro) return;
+      cuadro = requestAnimationFrame(() => {
+        cuadro = 0;
+        if (!rect) return;
+        card.style.setProperty('--mx', `${e.clientX - rect.left}px`);
+        card.style.setProperty('--my', `${e.clientY - rect.top}px`);
+      });
+    });
+  });
+
+  // Rastro de huellitas: el elemento gráfico que acompaña todo el sitio y termina en el perro del cierre
+  const curvas: Record<string, string> = {
+    s: 'M8 14 C 90 10, 70 92, 150 88 S 250 30, 292 70',
+    lazo: 'M8 96 C 70 100, 120 70, 170 52 C 230 30, 236 96, 196 92 C 160 88, 190 20, 292 16',
+    arco: 'M8 20 C 80 110, 210 110, 292 34',
+    final: 'M292 14 C 230 6, 190 50, 140 82 S 50 120, 8 112',
+  };
+  const SVG = 'http://www.w3.org/2000/svg';
+  const huella = '<ellipse cx="0" cy="3.2" rx="5.4" ry="4.6"/><circle cx="-6" cy="-3" r="2.1"/><circle cx="-2.2" cy="-6.8" r="2.1"/><circle cx="2.2" cy="-6.8" r="2.1"/><circle cx="6" cy="-3" r="2.1"/>';
+  const verRastro = new IntersectionObserver((entradas) => {
+    for (const e of entradas) if (e.isIntersecting) { e.target.classList.add('visto'); verRastro.unobserve(e.target); }
+  }, { threshold: 0.6 });
+  document.querySelectorAll<HTMLElement>('[data-rastro]').forEach((el) => {
+    const svg = document.createElementNS(SVG, 'svg');
+    svg.setAttribute('viewBox', '0 0 300 124');
+    const guia = document.createElementNS(SVG, 'path');
+    guia.setAttribute('d', curvas[el.dataset.rastro!]);
+    svg.append(guia);
+    el.append(svg);
+    const largo = guia.getTotalLength();
+    const paso = 36;
+    let i = 0;
+    for (let d = 10; d < largo - 4; d += paso, i++) {
+      const p = guia.getPointAtLength(d);
+      const q = guia.getPointAtLength(Math.min(d + 1, largo));
+      const ang = Math.atan2(q.y - p.y, q.x - p.x);
+      const lado = i % 2 ? 8 : -8; // izquierda / derecha, como al caminar
+      const x = p.x - Math.sin(ang) * lado;
+      const y = p.y + Math.cos(ang) * lado;
+      const g = document.createElementNS(SVG, 'g');
+      g.setAttribute('transform', `translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${(ang * 180 / Math.PI + 90).toFixed(0)}) scale(1.05)`);
+      g.innerHTML = `<g class="huella" style="--i:${i}">${huella}</g>`;
+      svg.append(g);
+    }
+    guia.remove();
+    if (quieto) el.classList.add('visto'); else verRastro.observe(el);
+  });
+</script>
+</body>
+</html>
